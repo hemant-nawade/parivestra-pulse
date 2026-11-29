@@ -1,3 +1,4 @@
+import { LIVE, supabase } from "../../lib/supabase";
 
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -9,7 +10,14 @@ export default function Notifications() {
 
   const unreadCount = items.filter((item) => !item.read).length;
 
+  const saveRead = (ids: string[]) => {
+    if (!LIVE || !ids.length) return;
+    supabase.from("notifications").update({ read_at: new Date().toISOString() }).in("id", ids.map(Number)).then(() => {
+      ids.forEach((id) => { const n = initialNotifications.find((x) => x.id === id); if (n) (n as { read: boolean }).read = true; });
+    });
+  };
   const markAsRead = (id: string) => {
+    saveRead([id]);
     setItems((previous) =>
       previous.map((item) =>
         item.id === id ? { ...item, read: true } : item
@@ -18,6 +26,7 @@ export default function Notifications() {
   };
 
   const markAllAsRead = () => {
+    saveRead(items.filter((i) => !i.read).map((i) => i.id));
     setItems((previous) =>
       previous.map((item) => ({ ...item, read: true }))
     );

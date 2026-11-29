@@ -1,3 +1,5 @@
+import { LIVE } from "../../lib/supabase";
+import { todayIST } from "../../lib/live";
 
 import { useMemo, useState } from "react";
 import {
@@ -32,7 +34,7 @@ const COLORS = ["#16a34a", "#27c1c4", "#f59e0b"];
 export default function AdminOverview() {
   const [selectedTeam, setSelectedTeam] = useState("All");
   const [selectedUser, setSelectedUser] = useState("All");
-  const [selectedDate, setSelectedDate] = useState("2026-11-28");
+  const [selectedDate, setSelectedDate] = useState(LIVE ? todayIST() : "2026-11-28");
 
   const filteredUsers = users.filter(
     (user) =>

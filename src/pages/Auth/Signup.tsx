@@ -3,7 +3,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, XCircle } from "lucide-react";
 import AuthLayout from "./AuthLayout";
-import { useStore, signup, loginIdError, isIdTaken, passwordStrength, type UserStatus } from "../Admin/store";
+import { useEffect } from "react";
+import { useStore, signup, loginIdError, isIdTaken, isIdTakenRemote, passwordStrength, type UserStatus } from "../Admin/store";
+import { LIVE } from "../../lib/supabase";
+import { extras } from "../../lib/live";
 
 const input = "mt-1 w-full rounded-xl border bg-white px-3.5 py-2.5 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
 const strengthLabel = ["Too weak", "Weak", "Good", "Strong"];
@@ -11,7 +14,10 @@ const strengthColor = ["bg-rose-500", "bg-amber-500", "bg-emerald-500", "bg-emer
 
 export default function Signup() {
   const { settings } = useStore();
-  const [f, setF] = useState({ name: "", team: settings.teams[0] ?? "", loginId: "", password: "", joinCode: "" });
+  const teamList = LIVE ? extras.signupTeams.map((t) => t.name) : settings.teams;
+  const [f, setF] = useState({ name: "", team: teamList.find((t) => t === "Tech") ?? teamList[0] ?? "", loginId: "", password: "", joinCode: "" });
+  const [busy, setBusy] = useState(false);
+  const [remoteTaken, setRemoteTaken] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState<null | UserStatus>(null);
 
@@ -19,12 +25,19 @@ export default function Signup() {
     setF({ ...f, [k]: k === "loginId" ? e.target.value.toLowerCase() : e.target.value });
 
   const idErr = f.loginId ? loginIdError(f.loginId) : null;
-  const idTaken = f.loginId && !idErr && isIdTaken(f.loginId);
+  useEffect(() => {
+    if (!LIVE || !f.loginId || idErr) { setRemoteTaken(false); return; }
+    const t = setTimeout(() => { isIdTakenRemote(f.loginId).then(setRemoteTaken); }, 400);
+    return () => clearTimeout(t);
+  }, [f.loginId, idErr]);
+  const idTaken = f.loginId && !idErr && (LIVE ? remoteTaken : isIdTaken(f.loginId));
   const strength = passwordStrength(f.password);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    const res = signup(f);
+    setBusy(true);
+    const res = await signup(f);
+    setBusy(false);
     if (!res.ok) return setErrors({ [res.field]: res.error });
     setDone(res.status);
   }
@@ -61,7 +74,7 @@ export default function Signup() {
           </label>
           <label className="block text-sm">Team
             <select className={`${input} border-slate-300 bg-white`} value={f.team} onChange={set("team")}>
-              {settings.teams.map((t) => <option key={t}>{t}</option>)}
+              {teamList.map((t) => <option key={t}>{t}</option>)}
             </select>
           </label>
         </div>
@@ -101,7 +114,7 @@ export default function Signup() {
           </label>
         </div>
 
-        <button className="w-full rounded-xl bg-indigo-600 text-white py-2.5 font-semibold shadow-sm shadow-indigo-600/30 hover:bg-indigo-700">Create account</button>
+        <button disabled={busy} className="w-full rounded-xl bg-indigo-600 text-white py-2.5 font-semibold shadow-sm shadow-indigo-600/30 hover:bg-indigo-700 disabled:opacity-60">{busy ? "Creating…" : "Create account"}</button>
         <p className="text-xs text-slate-500 text-center">Already have an account? <Link to="/login" className="text-indigo-600 font-medium">Log in</Link></p>
       </form>
     </AuthLayout>

@@ -2,18 +2,21 @@
 import { useEffect, useState } from "react";
 import { PageHeader, Card, Button } from "../../layouts/ui";
 import { tasks, currentUser } from "../../data/dummy";
+import { LIVE, rpc, supabase, errText } from "../../lib/supabase";
+import { extras, refresh, toast } from "../../lib/live";
 
 const STATUSES = ["planned", "in_progress", "done", "blocked", "dropped"] as const;
 type Status = (typeof STATUSES)[number];
 type Row = { id: string; title: string; status: Status; pct: number; hours: number; impact: number; proof: string; reason: string };
 type Draft = { rows: Row[]; unplanned: string; win: string; learning: string; mood: number | null };
 
-const KEY = "pulse.eod.draft";
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const KEY = "pulse.eod.draft" + (LIVE ? `.live.${currentUser.id}.${today}` : "");
 const MOODS = ["😞", "😕", "😐", "🙂", "😄"];
 
 const initial = (): Draft => ({
   rows: tasks
-    .filter((t) => t.ownerId === currentUser.id)
+    .filter((t) => t.ownerId === currentUser.id && (!LIVE || extras.todayPlanTaskIds.includes(t.id) || (t.status !== "done" && t.status !== "dropped")))
     .map((t) => ({ id: t.id, title: t.title, status: t.status as Status, pct: t.pct, hours: t.hours, impact: t.impactSuggested, proof: t.proofUrl, reason: "" })),
   unplanned: "", win: "", learning: "", mood: null,
 });
@@ -53,7 +56,7 @@ export default function Report() {
   };
   const field = (p: Partial<Draft>) => { setSubmitted(false); setD({ ...d, ...p }); };
 
-  const submit = () => {
+  const submit = async () => {
     const e: string[] = [];
     d.rows.forEach((r) => {
       if (r.status === "done" && r.pct !== 100) e.push(`"${r.title}": done must be 100%.`);
@@ -63,7 +66,21 @@ export default function Report() {
     if (total > 16) e.push(`Total hours is ${total}; the limit is 16.`);
     if (d.mood === null) e.push("Pick a mood (1-5).");
     setErrors(e);
-    setSubmitted(e.length === 0);
+    if (e.length || !LIVE) { setSubmitted(e.length === 0); return; }
+    // Live: BR-04..07 submit_eod — server same rules dobara check karta hai
+    const { data, error } = await supabase.rpc("submit_eod", { payload: {
+      report_date: today,
+      // sirf aaj ke plan ke tasks, ya jinpe aaj kaam hua (hours/status badla)
+      logs: d.rows.filter((r) => extras.todayPlanTaskIds.includes(r.id) || r.hours > 0 || r.status !== tasks.find((t) => t.id === r.id)?.status).map((r) => ({ task_id: r.id, status: r.status, pct_done: r.pct, hours: r.hours, impact_suggested: r.impact,
+        proof_url: r.proof.trim() || undefined, drop_reason: r.reason.trim() || undefined })),
+      unplanned: d.unplanned.trim() ? [{ title: d.unplanned.trim().slice(0, 140), hours: 0 }] : [],
+      mood: d.mood, win: d.win, learning: d.learning,
+    } });
+    if (error) { setErrors([errText(error)]); return; }
+    void rpc;
+    setSubmitted(true);
+    toast(`Report submitted (${String(data?.status ?? "").replace("_", " ")}) · ${data?.points_today ?? 0} impact points today`);
+    await refresh();
   };
 
   const cell = "rounded border border-slate-300 px-2 py-1 text-sm";

@@ -24,7 +24,7 @@ export default function LeaveModal({ onSave, onClose }: { onSave: (l: Leave) => 
     if (!from || !to) return setErr("Dates are required.");
     if (to < from) return setErr("End date cannot be before start date.");
     if (kind === "half" && from !== to) return setErr("Half day works for a single date only.");
-    if (!reason.trim()) return setErr("Please add a reason.");
+    if (from < today) return setErr("Past dates can only be marked by your lead.");
     onSave({ id: crypto.randomUUID(), from, to, kind, session: kind === "half" ? session : undefined, reason: reason.trim() });
   };
 
@@ -34,7 +34,7 @@ export default function LeaveModal({ onSave, onClose }: { onSave: (l: Leave) => 
       <div className="w-full max-w-md rounded-xl bg-white p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-semibold">Mark leave</h2>
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm">From<input type="date" className={input} value={from} onChange={(e) => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); }} /></label>
+          <label className="text-sm">From<input type="date" className={input} value={from} min={today} onChange={(e) => { setFrom(e.target.value); if (to < e.target.value) setTo(e.target.value); }} /></label>
           <label className="text-sm">To<input type="date" className={input} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
         <div className="flex gap-4 text-sm">
@@ -47,7 +47,7 @@ export default function LeaveModal({ onSave, onClose }: { onSave: (l: Leave) => 
             <option value="afternoon">Afternoon off</option>
           </select>
         )}
-        <label className="text-sm block">Reason
+        <label className="text-sm block">Reason <span className="text-slate-400">(optional)</span>
           <textarea className={input} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>
         {err && <p className="text-sm text-rose-600">{err}</p>}

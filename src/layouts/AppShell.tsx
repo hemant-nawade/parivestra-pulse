@@ -1,5 +1,5 @@
 // App ka common layout: sidebar (role ke hisaab se), topbar, mobile menu.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, Link, useLocation } from "react-router-dom";
 import {
   Sun, FileText, ListChecks, ClipboardCheck, AlertTriangle, IndianRupee,
@@ -49,7 +49,14 @@ export default function AppShell() {
     .map((g) => ({ ...g, items: g.items.filter((i) => !i.roles || i.roles.includes(me.role)) }))
     .filter((g) => g.items.length);
 
-  const doLogout = () => { logout(); hardNavigate("/login"); };
+  const doLogout = async () => { await logout(); hardNavigate("/login"); };
+  const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const on = (e: Event) => { setToast((e as CustomEvent).detail); clearTimeout(t); t = setTimeout(() => setToast(null), 3500); };
+    window.addEventListener("pulse-toast", on);
+    return () => { window.removeEventListener("pulse-toast", on); clearTimeout(t); };
+  }, []);
 
   const Sidebar = (
     <div className="flex h-full flex-col bg-gradient-to-b from-navy-900 to-navy-950 text-slate-300">
@@ -127,6 +134,9 @@ export default function AppShell() {
           <Outlet />
         </main>
         <footer className="px-8 py-4 text-xs text-slate-400 text-center">Parivestra Ventures · Internal use · Future. Intelligent. Impactful.</footer>
+        {toast && (
+          <div role="status" className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] max-w-[90vw] rounded-xl px-4 py-2.5 text-sm font-medium text-white shadow-lg ${toast.bad ? "bg-rose-600" : "bg-navy-900"}`}>{toast.text}</div>
+        )}
       </div>
     </div>
   );

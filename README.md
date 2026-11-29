@@ -49,10 +49,10 @@ npm run dev
 | Database + Setup | `supabase/` | Hemant |
 | Theme, layout, integration, deploy | `src/index.css`, `src/layouts`, `src/App.tsx` | Hemant |
 
-## Abhi ka status
-- **Frontend:** poora chal raha hai, demo data browser me save hota hai (localStorage). Live demo ke liye ready.
-- **Backend:** `supabase/` me schema, security, saare business rules aur jobs ready aur tested (39 tests). Setup steps: `supabase/README.md`.
-- **Agla step:** har module ke store (`store.ts` / `data.ts`) ko Supabase calls se replace karna. Pages badalne ki zarurat nahi.
+## Do modes
+- **Live mode:** Vercel me `VITE_SUPABASE_URL` aur `VITE_SUPABASE_ANON_KEY` set ho toh app Supabase se chalti hai: asli login/signup, sabka data ek database me, har action server pe save aur rules server pe check.
+- **Demo mode:** env variables na hon toh data browser me (localStorage). Presentation backup ke liye.
+Backend setup (sirf phone se bhi): [`supabase/README.md`](supabase/README.md)
 
 ## Theme
 Brand colours `src/index.css` ke `@theme` block me hain. Ek jagah badlo, poori app badlegi.

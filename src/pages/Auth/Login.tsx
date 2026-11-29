@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import AuthLayout from "./AuthLayout";
 import { hardNavigate } from "../../lib/env";
+import { LIVE } from "../../lib/supabase";
 import { Eye, EyeOff, Lock } from "lucide-react";
 import { login, homeFor, changePassword, passwordError, type AppUser } from "../Admin/store";
 
@@ -19,11 +20,14 @@ export default function Login() {
   const [error, setError] = useState("");
   const [mustChange, setMustChange] = useState<AppUser | null>(null);
 
-  function onSubmit(e: React.FormEvent) {
+  const [busy, setBusy] = useState(false);
+  async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     if (!loginId || !password) return setError("Enter user ID and password");
-    const res = login(loginId, password);
+    setBusy(true);
+    const res = await login(loginId, password);
+    setBusy(false);
     if (!res.ok) return setError(res.error);
     if (res.user.mustChangePassword) return setMustChange(res.user);
     go(from && from !== "/" ? from : homeFor(res.user.role));
@@ -60,13 +64,13 @@ export default function Login() {
           </div>
         )}
 
-        <button className="w-full rounded-xl bg-indigo-600 text-white py-2.5 font-semibold shadow-sm shadow-indigo-600/30 hover:bg-indigo-700">Log in</button>
+        <button disabled={busy} className="w-full rounded-xl bg-indigo-600 text-white py-2.5 font-semibold shadow-sm shadow-indigo-600/30 hover:bg-indigo-700 disabled:opacity-60">{busy ? "Logging in…" : "Log in"}</button>
 
         <p className="text-xs text-slate-500 text-center">
           New here? <Link to="/signup" className="text-indigo-600 font-medium">Create account</Link> · Forgot password? Ask admin
         </p>
 
-        <div className="rounded-xl border border-dashed border-slate-300 p-3">
+        {!LIVE && <div className="rounded-xl border border-dashed border-slate-300 p-3">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Demo accounts · tap to fill</div>
           <div className="grid grid-cols-3 gap-2">
             {[["admin", "admin123", "Admin"], ["aman.verma", "pulse123", "Lead"], ["riya.sharma", "pulse123", "Member"]].map(([id, pw, r]) => (
@@ -76,7 +80,7 @@ export default function Login() {
               </button>
             ))}
           </div>
-        </div>
+        </div>}
       </form>
     </AuthLayout>
   );
@@ -86,13 +90,14 @@ function ChangePassword({ user, onDone }: { user: AppUser; onDone: () => void })
   const [p1, setP1] = useState("");
   const [p2, setP2] = useState("");
   const [error, setError] = useState("");
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     const err = passwordError(p1);
     if (err) return setError(err);
     if (p1 !== p2) return setError("Passwords do not match");
-    if (p1 === user.password) return setError("New password must be different from the temporary one");
-    changePassword(user.id, p1);
+    if (user.password && p1 === user.password) return setError("New password must be different from the temporary one");
+    const e2 = await changePassword(user.id, p1);
+    if (e2) return setError(e2);
     onDone();
   }
   return (

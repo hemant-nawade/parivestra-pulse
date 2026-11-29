@@ -78,14 +78,14 @@ export default function AdminUsers() {
                 </td>
                 <td className="pr-4">
                   <div className="flex justify-end gap-3 text-xs font-medium whitespace-nowrap">
-                    {u.status === "pending" && <button className="text-emerald-600" onClick={() => { approveUser(u.id); flash(`${u.name} approved`); }}>Approve</button>}
-                    {isLocked(u) && <button className="text-rose-600" onClick={() => { unlockUser(u.id); flash(`${u.name} unlocked`); }}>Unlock</button>}
+                    {u.status === "pending" && <button className="text-emerald-600" onClick={async () => { const e = await approveUser(u.id); e ? flash(e, true) : flash(`${u.name} approved`); }}>Approve</button>}
+                    {isLocked(u) && <button className="text-rose-600" onClick={async () => { const e = await unlockUser(u.id); e ? flash(e, true) : flash(`${u.name} unlocked`); }}>Unlock</button>}
                     <button className="text-indigo-600" onClick={() => setEditing(u)}>Edit</button>
                     <button className="text-slate-600" onClick={() => setResetting(u)}>Reset password</button>
                     {u.status !== "disabled" ? (
-                      <button className="text-slate-500" onClick={() => { const e = setUserStatus(u.id, "disabled"); e ? flash(e, true) : flash(`${u.name} disabled`); }}>Disable</button>
+                      <button className="text-slate-500" onClick={async () => { const e = await setUserStatus(u.id, "disabled"); e ? flash(e, true) : flash(`${u.name} disabled`); }}>Disable</button>
                     ) : (
-                      <button className="text-emerald-600" onClick={() => { setUserStatus(u.id, "active"); flash(`${u.name} enabled`); }}>Enable</button>
+                      <button className="text-emerald-600" onClick={async () => { const e = await setUserStatus(u.id, "active"); e ? flash(e, true) : flash(`${u.name} enabled`); }}>Enable</button>
                     )}
                   </div>
                 </td>
@@ -137,9 +137,9 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 function EditModal({ user, teams, onClose, onSaved }: { user: AppUser; teams: string[]; onClose: () => void; onSaved: (t: string) => void }) {
   const [f, setF] = useState({ name: user.name, loginId: user.loginId, team: user.team, role: user.role });
   const [error, setError] = useState("");
-  function save() {
+  async function save() {
     if (!f.name.trim()) return setError("Name is required");
-    const e = adminUpdateUser(user.id, f);
+    const e = await adminUpdateUser(user.id, f);
     if (e) return setError(e);
     onSaved(`${f.name} updated`);
   }
@@ -169,8 +169,8 @@ function ResetModal({ user, onClose, onSaved }: { user: AppUser; onClose: () => 
     let s = ""; for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
     setTemp(s + Math.floor(10 + Math.random() * 89));
   }
-  function save() {
-    const e = resetPassword(user.id, temp);
+  async function save() {
+    const e = await resetPassword(user.id, temp);
     if (e) return setError(e);
     onSaved(`Temporary password set for ${user.name}`);
   }

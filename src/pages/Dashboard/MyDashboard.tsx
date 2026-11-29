@@ -1,3 +1,6 @@
+import { LIVE } from "../../lib/supabase";
+import { todayIST } from "../../lib/live";
+const weekStart = () => { const d = new Date(todayIST() + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); };
 
 import { useMemo, useState } from "react";
 import { PageHeader, Kpi, Card } from "../../layouts/ui";
@@ -20,8 +23,8 @@ import {
 } from "../../data/dummy";
 
 export default function MyDashboard() {
-  const [startDate, setStartDate] = useState("2026-11-23");
-  const [endDate, setEndDate] = useState("2026-11-29");
+  const [startDate, setStartDate] = useState(LIVE ? weekStart() : "2026-11-23");
+  const [endDate, setEndDate] = useState(LIVE ? todayIST() : "2026-11-29");
 
   const myReports = dailyReports.filter(
     (report) =>

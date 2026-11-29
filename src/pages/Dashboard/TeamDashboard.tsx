@@ -1,3 +1,5 @@
+import { LIVE } from "../../lib/supabase";
+import { todayIST } from "../../lib/live";
 
 import { useState } from "react";
 import { PageHeader, Card, Badge } from "../../layouts/ui";
@@ -18,7 +20,7 @@ const tone: Record<string, "green" | "amber" | "red" | "slate"> = {
 
 export default function TeamDashboard() {
   const [selectedTeam, setSelectedTeam] = useState("All");
-  const [selectedDate, setSelectedDate] = useState("2026-11-28");
+  const [selectedDate, setSelectedDate] = useState(LIVE ? todayIST() : "2026-11-28");
 
   const teamMembers = users.filter(
     (user) =>

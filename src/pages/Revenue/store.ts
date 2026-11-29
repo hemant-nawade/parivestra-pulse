@@ -3,6 +3,8 @@
 // set_revenue_credit, confirm_revenue, move_stage.
 import { useSyncExternalStore } from "react";
 import { revenueEntries as seed, tasks, users, currentUser, type Role } from "../../data/dummy";
+import { LIVE, supabase, errText, rpc } from "../../lib/supabase";
+import { persist, refresh, onRefresh, toast } from "../../lib/live";
 
 export type RevType = "earned" | "pipeline" | "at_risk" | "cost_saved";
 export type Stage = "lead" | "demo" | "proposal" | "negotiation" | "won" | "lost";
@@ -22,7 +24,17 @@ export const TYPE_LABEL: Record<RevType, string> = { earned: "Earned", pipeline:
 const KEY = "pulse-revenue-v1";
 const normStage = (s: string): Stage => (STAGES.includes(s as Stage) ? (s as Stage) : s === "qualified" ? "demo" : "lead");
 
+type Live = Partial<Entry> & { partner?: string; proofUrl?: string; recurring?: "one_time" | "monthly"; lostReason?: string; createdAt?: string; confirmedBy?: string | null; confirmedAt?: string | null };
+
 function initial(): Entry[] {
+  if (LIVE) {
+    return (seed as unknown as (Entry & Live)[]).map((r) => ({
+      id: r.id, type: r.type, client: r.client, partner: r.partner ?? "", amount: r.amount, recurring: r.recurring ?? "one_time",
+      stage: normStage(r.stage), confidence: r.confidence, proofUrl: r.proofUrl ?? "", lostReason: r.lostReason ?? "",
+      createdBy: r.createdBy, createdAt: r.createdAt ?? new Date().toISOString(), confirmedBy: r.confirmedBy ?? null, confirmedAt: r.confirmedAt ?? null,
+      linkedTasks: r.linkedTasks ?? [], split: r.split ?? [],
+    }));
+  }
   const partners: Record<string, string> = { r1: "Lazada (AM + Avatarz)", r2: "Hyzzo (Coupons)", r3: "Myntra", r4: "Shopsy" };
   return seed.map((r, i) => ({
     id: r.id, type: r.type as RevType, client: r.client, partner: partners[r.id] ?? "", amount: r.amount, recurring: "one_time",
@@ -35,6 +47,7 @@ function initial(): Entry[] {
 }
 
 function load(): Entry[] {
+  if (LIVE) return initial();
   try { const raw = localStorage.getItem(KEY); if (raw) return JSON.parse(raw) as Entry[]; } catch { /* ignore */ }
   return initial();
 }
@@ -43,9 +56,10 @@ let state: Entry[] = load();
 const listeners = new Set<() => void>();
 function set(next: Entry[]) {
   state = next;
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* ignore */ }
+  if (!LIVE) { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* ignore */ } }
   listeners.forEach((l) => l());
 }
+onRefresh(() => { if (LIVE) set(initial()); });
 export function useEntries() {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => state);
 }
@@ -90,6 +104,22 @@ export function addEntry(e: Omit<Entry, "id" | "createdBy" | "createdAt" | "conf
   };
   if (entry.stage === "won" && entry.type === "pipeline") entry.type = "earned";
   set([entry, ...state]);
+  if (LIVE) persist(saveEntryRemote(entry), { refresh: true, ok: "Entry saved" });
+}
+
+async function saveEntryRemote(e: Entry): Promise<string | null> {
+  const { data, error } = await supabase.from("revenue_entries").insert({
+    type: e.type, amount: e.amount, recurring: e.recurring, client: e.client, partner: e.partner || null, stage: e.stage,
+    confidence: e.confidence, proof_url: e.proofUrl || null, lost_reason: e.lostReason || null, created_by: me.id,
+  }).select("id").single();
+  if (error) return errText(error);
+  const err = await rpc("set_revenue_credit", { p_revenue: data.id, p_credit: e.split.map((c) => ({ user_id: c.userId, share_pct: c.pct })) });
+  if (err) return err;
+  if (e.linkedTasks.length) {
+    const { error: e2 } = await supabase.from("revenue_links").insert(e.linkedTasks.map((t) => ({ revenue_id: data.id, task_id: t })));
+    if (e2) return errText(e2);
+  }
+  return null;
 }
 
 /** BR-11: lead/admin/finance, proof zaroori, khud ki entry nahi, credit = 100. */
@@ -103,6 +133,7 @@ export function canConfirm(e: Entry): string | null {
 }
 export function confirmEntry(id: string) {
   set(state.map((e) => (e.id === id ? { ...e, confidence: "confirmed", confirmedBy: me.id, confirmedAt: new Date().toISOString() } : e)));
+  persist(rpc("confirm_revenue", { p_revenue: id }), { refresh: true });
 }
 
 /** BR-12: won → earned (unconfirmed), lost needs reason. */
@@ -117,9 +148,12 @@ export function moveStage(id: string, stage: Stage, lostReason = ""): string | n
     else if (x.type === "earned" && x.stage === "won") next.type = "pipeline";
     return next;
   }));
+  persist(rpc("move_stage", { p_revenue: id, p_stage: stage, p_lost_reason: lostReason || null }), { refresh: true });
   return null;
 }
 export function updateProof(id: string, proofUrl: string) {
   set(state.map((e) => (e.id === id ? { ...e, proofUrl } : e)));
+  persist(supabase?.from("revenue_entries").update({ proof_url: proofUrl }).eq("id", id), { ok: "Proof saved" });
 }
 export function deleteEntry(id: string) { set(state.filter((e) => e.id !== id)); }
+void refresh; void toast;

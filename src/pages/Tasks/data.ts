@@ -16,6 +16,8 @@ import {
   type Role,
   type TaskStatus,
 } from "../../data/dummy";
+import { LIVE, supabase, rpc } from "../../lib/supabase";
+import { extras, persist, onRefresh, reportIdFor } from "../../lib/live";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -171,7 +173,29 @@ const seedReportsRows: ReportRow[] = seedReports.map((r) => ({
   reviewComment: "",
 }));
 
+/** Live mode: Supabase se aaya data (lib/live.ts) isi store ke shape mein. */
+function liveState(): State {
+  type LiveTask = TaskRow & { description?: string; impactNote?: string; date?: string };
+  type LiveDep = DepRow;
+  return {
+    actingUserId: currentUser.id,
+    tasks: (seedTasks as unknown as LiveTask[]).map((t) => ({
+      id: t.id, title: t.title, description: t.description ?? "", project: t.project, ownerId: t.ownerId, status: t.status,
+      pct: t.pct, hours: t.hours, impactSuggested: t.impactSuggested, impactConfirmed: t.impactConfirmed,
+      impactNote: t.impactNote ?? "", proofUrl: t.proofUrl ?? "", date: t.date ?? todayIST(),
+    })),
+    logs: structuredClone(extras.logsByTask),
+    deps: (seedDeps as unknown as LiveDep[]).map((d) => ({ ...d, linkedTasks: [...d.linkedTasks] })),
+    comments: extras.comments.map((c) => ({ ...c, entity: c.entity as "task" | "dependency" })),
+    audit: [],
+    reports: extras.reportsFull.map((r) => ({
+      userId: r.userId, date: r.date, status: r.status as ReportStatus, hours: r.hours, locked: r.locked, reviewedBy: r.reviewedBy, reviewComment: "",
+    })),
+  };
+}
+
 function initialState(): State {
+  if (LIVE) return liveState();
   return {
     actingUserId: currentUser.id,
     tasks: seedTasks.map((t) => ({
@@ -238,8 +262,9 @@ export function useStore(): State {
   );
 }
 
-/** Tests ke liye. */
+/** Tests ke liye. Live mode mein refresh ke baad bhi yahi chalta hai. */
 export function resetStore() { state = initialState(); listeners.forEach((l) => l()); }
+onRefresh(() => { if (LIVE) resetStore(); });
 
 function writeAudit(action: string, entity: string, entityId: string, before: unknown, after: unknown): AuditRow[] {
   // BR-17: every confirm / unlock / role change writes to audit_log.
@@ -359,6 +384,7 @@ export function suggestImpact(taskId: string, score: number): string | null {
   if (t.impactConfirmed !== null) return "Impact is already confirmed by your lead.";
   if (!Number.isInteger(score) || score < 1 || score > 5) return "Impact score must be between 1 and 5.";
   set({ tasks: patchTask(taskId, { impactSuggested: score }) });
+  persist(supabase?.from("tasks").update({ impact_suggested: score }).eq("id", taskId));
   return null;
 }
 
@@ -375,6 +401,7 @@ export function confirmImpact(taskId: string, score: number, note: string): stri
     tasks: patchTask(taskId, { impactConfirmed: score, impactNote: note.trim() }),
     audit: writeAudit("confirm_impact", "task", taskId, { impact: before }, { impact: score, note: note.trim() }),
   });
+  persist(rpc("confirm_impact", { p_task: taskId, p_score: score, p_note: note.trim() || null }));
   return null;
 }
 
@@ -386,6 +413,7 @@ export function setProof(taskId: string, url: string): string | null {
   if (t.ownerId !== me.id && !canConfirmImpact(state, t)) return "Only the owner or lead can add proof.";
   if (url && !isHttpUrl(url)) return "Proof link must start with http:// or https://";
   set({ tasks: patchTask(taskId, { proofUrl: url.trim() }) });
+  persist(supabase?.from("tasks").update({ proof_url: url.trim() || null }).eq("id", taskId));
   return null;
 }
 
@@ -395,6 +423,7 @@ export const needsProof = (t: TaskRow) => t.status === "done" && (effectiveImpac
 export function addComment(entity: "task" | "dependency", entityId: string, body: string): string | null {
   if (!body.trim()) return "Write a comment first.";
   set({ comments: [...state.comments, { id: "c" + idSeq++, entity, entityId, userId: state.actingUserId, body: body.trim(), at: new Date().toISOString() }] });
+  persist(supabase?.from("comments").insert({ entity, entity_id: entityId, user_id: state.actingUserId, body: body.trim() }), { refresh: true });
   return null;
 }
 
@@ -436,6 +465,10 @@ export function raiseDependency(input: RaiseInput): string | null {
     resolutionNote: "",
   };
   set({ deps: [dep, ...state.deps] });
+  persist(rpc("raise_dependency", { payload: {
+    title: dep.title, details: dep.details || null, priority: dep.priority, needed_by: dep.neededBy, task_ids: dep.linkedTasks,
+    ...(dep.ownerId ? { owner_id: dep.ownerId } : { external_party: dep.externalParty }),
+  } }), { refresh: true, ok: "Blocker raised. The owner is notified." });
   return null;
 }
 
@@ -472,6 +505,9 @@ export function advanceDependency(id: string, to: "acknowledged" | "in_progress"
     );
   }
   set({ deps, tasks });
+  persist(to === "acknowledged" || to === "in_progress"
+    ? rpc("ack_dependency", { p_id: id, p_status: to })
+    : rpc("resolve_dependency", { p_id: id, p_note: note.trim(), p_wont_do: to === "wont_do" }), { refresh: true });
   return null;
 }
 
@@ -485,6 +521,7 @@ export function unlockReport(userId: string, date: string, reason: string): stri
     reports: state.reports.map((r) => (r.userId === userId && r.date === date ? { ...r, locked: false } : r)),
     audit: writeAudit("unlock_report", "report", `${userId}:${date}`, { locked: true }, { locked: false, reason: reason.trim() }),
   });
+  if (LIVE) persist(rpc("unlock_report", { p_report: reportIdFor(userId, date), p_reason: reason.trim() }));
   return null;
 }
 
@@ -494,6 +531,7 @@ export function reviewReport(userId: string, date: string, comment: string): str
   const owner = userById(userId);
   if (!(me.role === "admin" || (me.role === "lead" && owner?.team === me.team))) return "Only the team lead can review a report.";
   set({ reports: state.reports.map((r) => (r.userId === userId && r.date === date ? { ...r, reviewedBy: me.id, reviewComment: comment.trim() } : r)) });
+  if (LIVE) persist(rpc("review_report", { p_report: reportIdFor(userId, date), p_comment: comment.trim() || null }));
   return null;
 }
 

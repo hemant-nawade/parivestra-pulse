@@ -3,23 +3,39 @@ import { useEffect, useState } from "react";
 import { PageHeader, Card, Badge, Button } from "../../layouts/ui";
 import { tasks, currentUser, projects } from "../../data/dummy";
 import LeaveModal, { type Leave } from "./LeaveModal";
+import { LIVE, rpc } from "../../lib/supabase";
+import { extras, refresh, projectIdByName, toast } from "../../lib/live";
 
 type PlanItem = { id: string; title: string; project: string; selected: boolean; carried: boolean; status?: string };
 type Draft = { items: PlanItem[]; top: string | null; mode: "office" | "remote"; leaves: Leave[] };
 
-const KEY = "pulse.today.draft";
+const KEY = "pulse.today.draft" + (LIVE ? `.live.${currentUser.id}.${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}` : "");
 
 const initialItems = (): PlanItem[] =>
   tasks
-    .filter((t) => t.ownerId === currentUser.id && t.status !== "done")
-    .map((t) => ({ id: t.id, title: t.title, project: t.project, selected: true, carried: true, status: t.status }));
+    .filter((t) => t.ownerId === currentUser.id && t.status !== "done" && t.status !== "dropped")
+    .map((t) => ({ id: t.id, title: t.title, project: t.project, carried: true, status: t.status,
+      selected: LIVE && extras.todayPlanTaskIds.length ? extras.todayPlanTaskIds.includes(t.id) : true }));
+
+/** Live: DB ki leaves (har din ek row) → is page ka Leave shape */
+const liveLeaves = (): Leave[] =>
+  extras.leaves
+    .filter((l) => l.day >= new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }))
+    .map((l) => ({ id: l.id, from: l.day, to: l.day, kind: l.type === "full" ? "full" : "half",
+      session: l.type === "first_half" ? "morning" : l.type === "second_half" ? "afternoon" : undefined, reason: l.reason ?? "" }));
+
+function datesBetween(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = new Date(from + "T00:00:00Z"); d <= new Date(to + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
 
 function load(): Draft {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Draft;
+    if (raw) { const d = JSON.parse(raw) as Draft; return LIVE ? { ...d, leaves: liveLeaves() } : d; }
   } catch { /* ignore */ }
-  return { items: initialItems(), top: null, mode: "office", leaves: [] };
+  return { items: initialItems(), top: null, mode: "office", leaves: LIVE ? liveLeaves() : [] };
 }
 
 export default function Today() {
@@ -50,15 +66,55 @@ export default function Today() {
 
   const remove = (id: string) => patch({ items: items.filter((i) => i.id !== id), top: top === id ? null : top });
 
-  const save = () => {
+  const save = async () => {
     const e: string[] = [];
     if (selected.length < 3 || selected.length > 6) e.push(`Plan 3 to 6 tasks (you have ${selected.length}).`);
     if (!top || !selected.some((i) => i.id === top)) e.push("Choose exactly one top priority from your selected tasks.");
     setErrors(e);
-    setSaved(e.length === 0);
+    if (e.length || !LIVE) { setSaved(e.length === 0); return; }
+    // Live: BR-02 submit_plan (naye tasks DB mein ban jaate hain)
+    const err = await rpc("submit_plan", { payload: {
+      mode,
+      tasks: selected.map((i) => (i.carried ? { id: i.id } : { title: i.title, project_id: projectIdByName(i.project) })),
+      top_task_index: selected.findIndex((i) => i.id === top),
+    } });
+    if (err) { setErrors([err]); return; }
+    const topTitle = items.find((i) => i.id === top)?.title;
+    await refresh();
+    const fresh = initialItems().map((i) => ({ ...i, selected: extras.todayPlanTaskIds.includes(i.id) }));
+    setDraft({ ...draft, items: fresh, top: fresh.find((i) => i.title === topTitle)?.id ?? null });
+    setSaved(true);
+    toast("Plan saved for today");
   };
 
-  const cancelLeave = (id: string) => patch({ leaves: leaves.filter((l) => l.id !== id) });
+  const cancelLeave = async (id: string) => {
+    const l = leaves.find((x) => x.id === id);
+    if (LIVE && l) {
+      for (const d of datesBetween(l.from, l.to)) {
+        const err = await rpc("cancel_leave", { p_day: d });
+        if (err) { toast(err, true); return; }
+      }
+      await refresh();
+      patch({ leaves: liveLeaves() });
+      toast("Leave cancelled");
+      return;
+    }
+    patch({ leaves: leaves.filter((x) => x.id !== id) });
+  };
+
+  const saveLeave = async (l: Leave) => {
+    if (LIVE) {
+      const type = l.kind === "full" ? "full" : l.session === "afternoon" ? "second_half" : "first_half";
+      const err = await rpc("mark_leave", { p_days: datesBetween(l.from, l.to), p_type: type, p_reason: l.reason || null });
+      if (err) { toast(err, true); return; }
+      await refresh();
+      patch({ leaves: liveLeaves() });
+      setLeaveOpen(false);
+      toast("Leave marked. Your lead is notified.");
+      return;
+    }
+    patch({ leaves: [...leaves, l] }); setLeaveOpen(false);
+  };
 
   return (
     <div className="space-y-6">
@@ -127,7 +183,7 @@ export default function Today() {
         </Card>
       )}
 
-      {leaveOpen && <LeaveModal onClose={() => setLeaveOpen(false)} onSave={(l) => { patch({ leaves: [...leaves, l] }); setLeaveOpen(false); }} />}
+      {leaveOpen && <LeaveModal onClose={() => setLeaveOpen(false)} onSave={saveLeave} />}
     </div>
   );
 }

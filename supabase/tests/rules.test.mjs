@@ -12,11 +12,12 @@ await run(`
     confirmation_token text, recovery_token text, email_change_token_new text, email_change text);
   create table auth.identities (id uuid, user_id uuid, provider_id text, identity_data jsonb, provider text, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
-  create role anon; create role authenticated;
+  create role anon; create role authenticated; create schema extensions;
 `, "auth stub");
-for (const f of ["0001_schema", "0002_rls", "0003_functions", "0004_views"]) await run(fs.readFileSync(`${dir}/migrations/${f}.sql`, "utf8"), f);
+for (const f of ["0001_schema", "0002_rls", "0003_functions", "0004_views", "0006_client_auth"]) await run(fs.readFileSync(`${dir}/migrations/${f}.sql`, "utf8"), f);
 await run(fs.readFileSync(`${dir}/seed.sql`, "utf8"), "seed");
-await db.exec(`grant usage on schema public, auth to authenticated; grant all on all tables in schema public to authenticated;
+await db.exec(`grant usage on schema public to anon; grant execute on all functions in schema public to anon; grant select on all tables in schema public to anon;
+  grant usage on schema public, auth to authenticated; grant all on all tables in schema public to authenticated;
   grant all on all sequences in schema public to authenticated; grant execute on all functions in schema public to authenticated;
   revoke execute on function mark_status(), escalate() from authenticated;`);
 
@@ -112,6 +113,26 @@ const au = (await db.query("select count(*)::int c from audit_log where action =
 console.log(au > 0 ? "  ✓ role change audited" : "  ✗ audit"); au > 0 ? pass++ : fail++;
 const la = []; for (let i = 0; i < 5; i++) la.push((await db.query("select login_attempt('riya.sharma', false) r")).rows[0].r);
 console.log(la[4].locked_until ? "  ✓ 5 wrong logins → locked 15 min" : "  ✗ lockout"); la[4].locked_until ? pass++ : fail++;
+
+console.log("\nClient auth (0006)");
+await db.exec("reset role");
+const su = (meta, email) => db.exec(`insert into auth.users (id, email, raw_user_meta_data) values (gen_random_uuid(), '${email}', '${JSON.stringify(meta)}')`);
+try { await su({ name: "X", login_id: "new.user", join_code: "WRONG" }, "new.user@users.pulse.internal"); console.log("  ✗ wrong join code accepted"); fail++; }
+catch (e) { const ok = e.message.includes("E_JOIN_CODE"); console.log(ok ? "  ✓ wrong join code rejected" : "  ✗ " + e.message); ok ? pass++ : fail++; }
+try { await su({ name: "Riya 2", login_id: "riya.sharma", join_code: "PULSE2026" }, "riya.sharma@users.pulse.internal"); console.log("  ✗ duplicate id"); fail++; }
+catch (e) { const ok = e.message.includes("E_ID_TAKEN"); console.log(ok ? "  ✓ taken user ID rejected" : "  ✗ " + e.message); ok ? pass++ : fail++; }
+await su({ name: "Shravani", login_id: "shravani.p", team_id: "10000000-0000-0000-0000-000000000001", join_code: "PULSE2026" }, "shravani.p@users.pulse.internal");
+const nu = (await db.query("select status, role from users where login_id = 'shravani.p'")).rows[0];
+console.log(nu?.status === "active" && nu.role === "member" ? "  ✓ signup creates active member" : "  ✗ signup " + JSON.stringify(nu)); nu?.status === "active" ? pass++ : fail++;
+await expectOk("anon can read signup options", "", "select signup_options() o", (r) => r[0].o.teams.length === 6);
+await expectErr("member cannot reset passwords", "riya", `select admin_reset_password('${U.neha}', 'temp1234')`, "E_FORBIDDEN");
+await expectOk("admin resets password", "admin", `select admin_reset_password('${U.riya}', 'temp1234'); select must_change_password m from users where id = '${U.riya}'`, (r) => r[0].m === true);
+await expectOk("admin edits user + auth email", "admin", `select admin_update_user('${U.riya}', 'Riya S', 'riya.s', '10000000-0000-0000-0000-000000000001', 'member'); select login_id from users where id = '${U.riya}'`, (r) => r[0].login_id === "riya.s");
+await expectErr("cannot disable last admin", "admin", `select admin_set_status('${U.admin}', 'disabled')`, "E_LAST_ADMIN");
+await expectOk("admin saves settings", "admin", `select admin_save_settings('NEWCODE', true, '10:00', '19:00', 500000); select join_code from settings`, (r) => r[0].join_code === "NEWCODE");
+for (let i = 0; i < 5; i++) await as("", "select login_failed('karan.mehta')");
+await expectOk("5 failed logins lock account", "", "select login_status('karan.mehta') s", (r) => !!r[0].s.locked_until);
+await expectOk("admin unlocks", "admin", `select admin_unlock('${U.karan}'); select locked_until from users where id = '${U.karan}'`, (r) => r[0].locked_until === null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

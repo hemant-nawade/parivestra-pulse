@@ -3,6 +3,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { PageHeader, Card, Button } from "../../layouts/ui";
 import { useStore, saveSettings, resetDemoData, type Settings } from "./store";
+import { LIVE } from "../../lib/supabase";
 
 const field = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white outline-none focus:border-indigo-500";
 
@@ -12,17 +13,26 @@ export default function AdminSettings() {
   const [saved, setSaved] = useState(false);
   const dirty = JSON.stringify(s) !== JSON.stringify(settings);
 
-  function save() { saveSettings(s); setSaved(true); setTimeout(() => setSaved(false), 2000); }
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true); setErr("");
+    const e = await saveSettings(s);
+    setBusy(false);
+    if (e) { setErr(e); return; }
+    setSaved(true); setTimeout(() => setSaved(false), 2000);
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Settings"
         subtitle="Join code, approval, deadlines, teams, projects, stage weights, holidays"
-        action={<div className="flex items-center gap-3">{saved && <span className="text-sm text-emerald-600">Saved ✓</span>}
+        action={<div className="flex items-center gap-3">{saved && <span className="text-sm text-emerald-600">Saved ✓</span>}{busy && <span className="text-sm text-slate-500">Saving…</span>}
           <Button variant="ghost" onClick={() => setS(settings)}>Discard</Button><Button onClick={save}>{dirty ? "Save changes" : "Save"}</Button></div>}
       />
 
+      {err && <div className="rounded-xl bg-rose-50 text-rose-700 text-sm px-4 py-3">{err}</div>}
       <div className="grid lg:grid-cols-2 gap-4">
         <Card className="space-y-4">
           <div className="font-medium">Sign-up access</div>
@@ -71,10 +81,10 @@ export default function AdminSettings() {
         <HolidayEditor items={s.holidays} onChange={(holidays) => setS({ ...s, holidays })} />
       </div>
 
-      <Card className="flex items-center justify-between">
+      {!LIVE && <Card className="flex items-center justify-between">
         <div><div className="font-medium">Reset demo data</div><div className="text-xs text-slate-400">Restores dummy users and settings (only for testing)</div></div>
         <Button variant="ghost" onClick={() => { resetDemoData(); window.location.reload(); }}>Reset</Button>
-      </Card>
+      </Card>}
     </div>
   );
 }
