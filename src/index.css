@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+/* Parivestra Pulse brand theme.
+   Saare pages Tailwind ke "indigo" classes use karte hain, isliye indigo ko
+   yahan brand colour (ocean teal) se replace kiya hai. Ek jagah badlo, poori app badlegi. */
+@theme {
+  --font-sans: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-indigo-50: #ecfdfd;
+  --color-indigo-100: #cdf7f6;
+  --color-indigo-200: #9fedec;
+  --color-indigo-300: #62dcdc;
+  --color-indigo-400: #27c1c4;
+  --color-indigo-500: #0ea5a9;
+  --color-indigo-600: #0b8489;
+  --color-indigo-700: #0d6a70;
+  --color-indigo-800: #11555a;
+  --color-indigo-900: #12474c;
+  --color-indigo-950: #042b30;
+
+  --color-navy-800: #12233d;
+  --color-navy-900: #0b1629;
+  --color-navy-950: #070f1d;
+  --color-gold-400: #f5b748;
+  --color-gold-500: #e9a227;
+}
+
+html { -webkit-font-smoothing: antialiased; }
+body {
+  background: #f3f6f9;
+  color: #0f172a;
+}
+
+/* Sab cards ko thoda premium feel */
+.bg-white.rounded-xl, .bg-white.rounded-2xl { box-shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 3px rgb(15 23 42 / 0.04); }
+
+/* Inputs: common focus ring */
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--color-indigo-500) !important; box-shadow: 0 0 0 3px rgb(14 165 169 / 0.15); }
+
+table thead th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; border: 2px solid transparent; background-clip: content-box; }
