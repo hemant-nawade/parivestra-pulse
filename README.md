@@ -46,8 +46,8 @@ npm run dev
 | Tasks + Impact + Blockers | `src/pages/Tasks` | Ramsha |
 | Revenue | `src/pages/Revenue` | Sneha |
 | Dashboards + Notifications | `src/pages/Dashboard` | Anuradha |
-| Database + Setup | `supabase/` | Arya |
-| Theme + layout | `src/index.css`, `src/layouts` | common |
+| Database + Setup | `supabase/` | Hemant |
+| Theme, layout, integration, deploy | `src/index.css`, `src/layouts`, `src/App.tsx` | Hemant |
 
 ## Abhi ka status
 - **Frontend:** poora chal raha hai, demo data browser me save hota hai (localStorage). Live demo ke liye ready.
